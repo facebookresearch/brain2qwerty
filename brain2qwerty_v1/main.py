@@ -4,6 +4,7 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+import os
 from pathlib import Path
 
 import lightning.pytorch as pl
@@ -144,6 +145,11 @@ class Experiment(pydantic.BaseModel):
     def _accelerator(self) -> tuple[str, int]:
         if torch.cuda.is_available():
             return "gpu", max(1, min(self.devices, torch.cuda.device_count()))
+        # Apple Silicon: use the MPS backend when available. Opt out with
+        # B2Q_NO_MPS=1 (e.g. for ops without MPS kernels; see
+        # PYTORCH_ENABLE_MPS_FALLBACK for partial support).
+        if torch.backends.mps.is_available() and os.environ.get("B2Q_NO_MPS") != "1":
+            return "mps", 1
         return "cpu", 1
 
     def _build_modules(
