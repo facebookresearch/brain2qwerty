@@ -4,6 +4,7 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
+import os
 from pathlib import Path
 
 import lightning.pytorch as pl
@@ -68,7 +69,12 @@ class Data(pydantic.BaseModel):
         self.neuro.prepare(events)
         self.feature.prepare(events)
 
-        subject_id = ns.extractors.LabelEncoder(event_types="Meg", event_field="subject")
+        # Use the study's modality ("Meg"/"Eeg") rather than hardcoding MEG,
+        # otherwise EEG studies fail with "No events found for LabelEncoder".
+        neuro_type = getattr(type(self.study), "device", "Meg")
+        subject_id = ns.extractors.LabelEncoder(
+            event_types=neuro_type, event_field="subject"
+        )
         subject_id.prepare(events)
         channel_positions = ChannelPositions2D(neuro=self.neuro)
         channel_positions.prepare(events)
@@ -139,6 +145,11 @@ class Experiment(pydantic.BaseModel):
     def _accelerator(self) -> tuple[str, int]:
         if torch.cuda.is_available():
             return "gpu", max(1, min(self.devices, torch.cuda.device_count()))
+        # Apple Silicon: use the MPS backend when available. Opt out with
+        # B2Q_NO_MPS=1 (e.g. for ops without MPS kernels; see
+        # PYTORCH_ENABLE_MPS_FALLBACK for partial support).
+        if torch.backends.mps.is_available() and os.environ.get("B2Q_NO_MPS") != "1":
+            return "mps", 1
         return "cpu", 1
 
     def _build_modules(
